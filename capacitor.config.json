@@ -1,0 +1,14 @@
+{
+  "appId": "app.shiftgate.attendance",
+  "appName": "ShiftGate",
+  "webDir": "dist",
+  "server": {
+    "url": "https://ais-pre-h6se55ec2swayxqr6j4vl6-98900697268.europe-west2.run.app",
+    "cleartext": false,
+    "androidScheme": "https"
+  },
+  "android": {
+    "allowMixedContent": false,
+    "captureInput": true
+  }
+}

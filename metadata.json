@@ -1,0 +1,6 @@
+{
+  "name": "ShiftGate",
+  "description": "Geofenced shop attendance and biometric facial clock-in app for mobile employees and retail managers, with break mode, overtime tracking, live admin GPS notifications, and payroll CSV export.",
+  "requestFramePermissions": ["camera", "geolocation"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

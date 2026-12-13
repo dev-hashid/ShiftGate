@@ -1,0 +1,101 @@
+name: Build & Publish ShiftGate Android APK
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+    inputs:
+      app_url:
+        description: 'Deployed ShiftGate HTTPS URL (with /api/verify-face backend)'
+        required: false
+        default: 'https://ais-pre-h6se55ec2swayxqr6j4vl6-98900697268.europe-west2.run.app'
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Set up Java 17 (Android Gradle)
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Install dependencies & build web bundle
+        run: |
+          npm install
+          npm run build
+
+      - name: Configure Capacitor server URL
+        env:
+          INPUT_APP_URL: ${{ github.event.inputs.app_url }}
+        run: |
+          if [ -n "$INPUT_APP_URL" ]; then
+            node -e '
+              const fs = require("fs");
+              const cfg = JSON.parse(fs.readFileSync("capacitor.config.json", "utf8"));
+              cfg.server = cfg.server || {};
+              cfg.server.url = process.env.INPUT_APP_URL;
+              fs.writeFileSync("capacitor.config.json", JSON.stringify(cfg, null, 2));
+            '
+          fi
+
+      - name: Add Capacitor Android project & permissions
+        run: |
+          npm install --no-save @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6
+          npx cap add android
+          node -e '
+            const fs = require("fs");
+            const manifestPath = "android/app/src/main/AndroidManifest.xml";
+            let xml = fs.readFileSync(manifestPath, "utf8");
+            const perms = [
+              "android.permission.INTERNET",
+              "android.permission.CAMERA",
+              "android.permission.ACCESS_FINE_LOCATION",
+              "android.permission.ACCESS_COARSE_LOCATION"
+            ];
+            for (const p of perms) {
+              if (!xml.includes(p)) {
+                xml = xml.replace(
+                  "<application",
+                  `    <uses-permission android:name="${p}" />\n    <application`
+                );
+              }
+            }
+            fs.writeFileSync(manifestPath, xml);
+          '
+          npx cap sync android
+
+      - name: Build Android APK
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug
+          cp app/build/outputs/apk/debug/app-debug.apk ../ShiftGate-android.apk
+
+      - name: Upload APK workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ShiftGate-android-apk
+          path: ShiftGate-android.apk
+
+      - name: Publish APK to GitHub Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.${{ github.run_number }}
+          name: ShiftGate Android APK (Build #${{ github.run_number }})
+          body: |
+            Automated Android APK build for **ShiftGate** (geofenced shop attendance, biometric selfie clock-in/out, break mode, overtime tracking, and payroll CSV).
+            Download `ShiftGate-android.apk` below to install on Android devices.
+          files: ShiftGate-android.apk

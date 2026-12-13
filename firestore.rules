@@ -1,0 +1,352 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Reusable Hardened Primitives ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        request.auth.token.email == 'shanuscp1@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidLat(v) {
+      return (v is int || v is float) && v >= -90 && v <= 90;
+    }
+
+    function isValidLng(v) {
+      return (v is int || v is float) && v >= -180 && v <= 180;
+    }
+
+    function isOptionalNumber(data, field, minVal, maxVal) {
+      return !(field in data) || data[field] == null || ((data[field] is int || data[field] is float) && data[field] >= minVal && data[field] <= maxVal);
+    }
+
+    function isOptionalTimestamp(data, field) {
+      return !(field in data) || data[field] == null || data[field] is timestamp;
+    }
+
+    // --- Validation Blueprints ---
+    function isValidShopSettings(data) {
+      return data.keys().hasAll([
+        'shopName', 'address', 'latitude', 'longitude', 'radiusMeters',
+        'strictLoginGeofence', 'dailyOvertimeThresholdHours', 'overtimeMultiplier',
+        'requireBiometricSelfie', 'updatedAt', 'updatedBy'
+      ]) &&
+      data.keys().hasOnly([
+        'shopName', 'address', 'latitude', 'longitude', 'radiusMeters',
+        'strictLoginGeofence', 'dailyOvertimeThresholdHours', 'overtimeMultiplier',
+        'requireBiometricSelfie', 'updatedAt', 'updatedBy'
+      ]) &&
+      data.shopName is string && data.shopName.size() >= 1 && data.shopName.size() <= 100 &&
+      data.address is string && data.address.size() <= 250 &&
+      isValidLat(data.latitude) &&
+      isValidLng(data.longitude) &&
+      (data.radiusMeters is int || data.radiusMeters is float) && data.radiusMeters >= 25 && data.radiusMeters <= 2000 &&
+      data.strictLoginGeofence is bool &&
+      (data.dailyOvertimeThresholdHours is int || data.dailyOvertimeThresholdHours is float) && data.dailyOvertimeThresholdHours >= 1 && data.dailyOvertimeThresholdHours <= 24 &&
+      (data.overtimeMultiplier is int || data.overtimeMultiplier is float) && data.overtimeMultiplier >= 1 && data.overtimeMultiplier <= 3 &&
+      data.requireBiometricSelfie is bool &&
+      data.updatedAt is timestamp &&
+      data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 128;
+    }
+
+    function isValidEmployee(data) {
+      return data.keys().hasAll([
+        'uid', 'displayName', 'email', 'role', 'jobTitle', 'hourlyRate',
+        'enrolledPhotoUrl', 'biometricEnrolled', 'active', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'uid', 'displayName', 'email', 'role', 'jobTitle', 'hourlyRate',
+        'enrolledPhotoUrl', 'biometricEnrolled', 'active', 'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.uid) &&
+      data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+      data.email is string && data.email.size() >= 3 && data.email.size() <= 120 &&
+      data.role in ['admin', 'employee'] &&
+      data.jobTitle is string && data.jobTitle.size() >= 1 && data.jobTitle.size() <= 60 &&
+      (data.hourlyRate is int || data.hourlyRate is float) && data.hourlyRate >= 0 && data.hourlyRate <= 500 &&
+      data.enrolledPhotoUrl is string && data.enrolledPhotoUrl.size() <= 300 &&
+      data.biometricEnrolled is bool &&
+      data.active is bool &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidShift(data) {
+      return data.keys().hasAll([
+        'employeeId', 'employeeName', 'status', 'clockInAt',
+        'clockInLat', 'clockInLng', 'clockInDistanceMeters',
+        'clockInBiometricVerified', 'clockInBiometricConfidence',
+        'clockOutBiometricVerified', 'clockOutBiometricConfidence',
+        'totalBreakSeconds', 'breakCount', 'workedSeconds',
+        'regularMinutes', 'overtimeMinutes', 'hourlyRateSnapshot',
+        'notes', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'employeeId', 'employeeName', 'status', 'clockInAt', 'clockOutAt',
+        'clockInLat', 'clockInLng', 'clockInDistanceMeters',
+        'clockOutLat', 'clockOutLng', 'clockOutDistanceMeters',
+        'clockInBiometricVerified', 'clockInBiometricConfidence',
+        'clockOutBiometricVerified', 'clockOutBiometricConfidence',
+        'breakStartedAt', 'totalBreakSeconds', 'breakCount', 'workedSeconds',
+        'regularMinutes', 'overtimeMinutes', 'hourlyRateSnapshot',
+        'notes', 'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.employeeId) &&
+      data.employeeName is string && data.employeeName.size() >= 1 && data.employeeName.size() <= 80 &&
+      data.status in ['active', 'on_break', 'completed'] &&
+      data.clockInAt is timestamp &&
+      isOptionalTimestamp(data, 'clockOutAt') &&
+      isValidLat(data.clockInLat) &&
+      isValidLng(data.clockInLng) &&
+      (data.clockInDistanceMeters is int || data.clockInDistanceMeters is float) && data.clockInDistanceMeters >= 0 && data.clockInDistanceMeters <= 50000 &&
+      isOptionalNumber(data, 'clockOutLat', -90, 90) &&
+      isOptionalNumber(data, 'clockOutLng', -180, 180) &&
+      isOptionalNumber(data, 'clockOutDistanceMeters', 0, 50000) &&
+      data.clockInBiometricVerified is bool &&
+      (data.clockInBiometricConfidence is int || data.clockInBiometricConfidence is float) && data.clockInBiometricConfidence >= 0 && data.clockInBiometricConfidence <= 100 &&
+      data.clockOutBiometricVerified is bool &&
+      (data.clockOutBiometricConfidence is int || data.clockOutBiometricConfidence is float) && data.clockOutBiometricConfidence >= 0 && data.clockOutBiometricConfidence <= 100 &&
+      isOptionalTimestamp(data, 'breakStartedAt') &&
+      (data.totalBreakSeconds is int || data.totalBreakSeconds is float) && data.totalBreakSeconds >= 0 && data.totalBreakSeconds <= 86400 &&
+      data.breakCount is int && data.breakCount >= 0 && data.breakCount <= 20 &&
+      (data.workedSeconds is int || data.workedSeconds is float) && data.workedSeconds >= 0 && data.workedSeconds <= 172800 &&
+      (data.regularMinutes is int || data.regularMinutes is float) && data.regularMinutes >= 0 && data.regularMinutes <= 2880 &&
+      (data.overtimeMinutes is int || data.overtimeMinutes is float) && data.overtimeMinutes >= 0 && data.overtimeMinutes <= 2880 &&
+      (data.hourlyRateSnapshot is int || data.hourlyRateSnapshot is float) && data.hourlyRateSnapshot >= 0 && data.hourlyRateSnapshot <= 500 &&
+      data.notes is string && data.notes.size() <= 300 &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidNotification(data) {
+      return data.keys().hasAll([
+        'type', 'employeeId', 'employeeName', 'shiftId', 'message',
+        'latitude', 'longitude', 'distanceMeters', 'withinGeofence',
+        'biometricVerified', 'biometricConfidence', 'read', 'createdAt'
+      ]) &&
+      data.keys().hasOnly([
+        'type', 'employeeId', 'employeeName', 'shiftId', 'message',
+        'latitude', 'longitude', 'distanceMeters', 'withinGeofence',
+        'biometricVerified', 'biometricConfidence', 'read', 'createdAt'
+      ]) &&
+      data.type in ['clock_in', 'clock_out', 'break_start', 'break_end', 'geofence_blocked', 'overtime_alert'] &&
+      isValidId(data.employeeId) &&
+      data.employeeName is string && data.employeeName.size() >= 1 && data.employeeName.size() <= 80 &&
+      data.shiftId is string && data.shiftId.size() <= 128 &&
+      data.message is string && data.message.size() >= 1 && data.message.size() <= 240 &&
+      isValidLat(data.latitude) &&
+      isValidLng(data.longitude) &&
+      (data.distanceMeters is int || data.distanceMeters is float) && data.distanceMeters >= 0 && data.distanceMeters <= 50000000 &&
+      data.withinGeofence is bool &&
+      data.biometricVerified is bool &&
+      (data.biometricConfidence is int || data.biometricConfidence is float) && data.biometricConfidence >= 0 && data.biometricConfidence <= 100 &&
+      data.read is bool &&
+      data.createdAt is timestamp;
+    }
+
+    function isValidAdminRecord(data) {
+      return data.keys().hasAll(['email', 'createdAt']) &&
+      data.keys().hasOnly(['email', 'createdAt']) &&
+      data.email is string && data.email.size() >= 3 && data.email.size() <= 120 &&
+      data.createdAt is timestamp;
+    }
+
+    // --- Collections ---
+
+    // 1. Shop Settings (singleton 'default')
+    match /shopSettings/{shopId} {
+      allow get: if isVerifiedUser() && isValidId(shopId) && shopId == 'default';
+      allow list: if isAdmin();
+      allow create, update: if isAdmin() &&
+        isValidId(shopId) &&
+        isValidShopSettings(incoming()) &&
+        incoming().updatedBy == request.auth.uid &&
+        incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    // 2. Trusted Admins Collection
+    match /admins/{userId} {
+      allow get: if isVerifiedUser() && isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create, update: if isAdmin() &&
+        isValidId(userId) &&
+        isValidAdminRecord(incoming()) &&
+        incoming().createdAt == request.time;
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    // 3. Employees (PII Isolated to Owner or Admin)
+    match /employees/{employeeId} {
+      allow get: if isVerifiedUser() && isValidId(employeeId) && (isOwner(employeeId) || isAdmin());
+      allow list: if isVerifiedUser() && (isAdmin() || resource.data.uid == request.auth.uid);
+
+      allow create: if isVerifiedUser() &&
+        isValidId(employeeId) &&
+        isValidEmployee(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (
+            employeeId == request.auth.uid &&
+            incoming().uid == request.auth.uid &&
+            incoming().role == 'employee' &&
+            incoming().active == true
+          )
+        );
+
+      allow update: if isVerifiedUser() &&
+        isValidId(employeeId) &&
+        isValidEmployee(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (
+            isOwner(employeeId) &&
+            incoming().role == existing().role &&
+            incoming().hourlyRate == existing().hourlyRate &&
+            incoming().active == existing().active &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName', 'enrolledPhotoUrl', 'biometricEnrolled', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isAdmin() && isValidId(employeeId);
+    }
+
+    // 4. Shifts (Geofenced Time Entries with Terminal State Locking)
+    match /shifts/{shiftId} {
+      allow get: if isVerifiedUser() && isValidId(shiftId) && (isAdmin() || existing().employeeId == request.auth.uid);
+      allow list: if isVerifiedUser() && (isAdmin() || resource.data.employeeId == request.auth.uid);
+
+      allow create: if isVerifiedUser() &&
+        isValidId(shiftId) &&
+        isValidShift(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (
+            incoming().employeeId == request.auth.uid &&
+            incoming().status == 'active' &&
+            incoming().clockInAt == request.time &&
+            (!('clockOutAt' in incoming()) || incoming().clockOutAt == null) &&
+            (!('breakStartedAt' in incoming()) || incoming().breakStartedAt == null) &&
+            incoming().totalBreakSeconds == 0 &&
+            incoming().breakCount == 0
+          )
+        );
+
+      allow update: if isVerifiedUser() &&
+        isValidId(shiftId) &&
+        isValidShift(incoming()) &&
+        incoming().employeeId == existing().employeeId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().clockInAt == existing().clockInAt &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (
+            existing().employeeId == request.auth.uid &&
+            existing().status != 'completed' &&
+            (
+              // Action: Start Break
+              (
+                existing().status == 'active' &&
+                incoming().status == 'on_break' &&
+                incoming().breakStartedAt == request.time &&
+                incoming().breakCount == existing().breakCount + 1 &&
+                incoming().diff(existing()).affectedKeys().hasOnly(['status', 'breakStartedAt', 'breakCount', 'updatedAt'])
+              ) ||
+              // Action: End Break
+              (
+                existing().status == 'on_break' &&
+                incoming().status == 'active' &&
+                incoming().breakStartedAt == null &&
+                incoming().totalBreakSeconds >= existing().totalBreakSeconds &&
+                incoming().diff(existing()).affectedKeys().hasOnly(['status', 'breakStartedAt', 'totalBreakSeconds', 'updatedAt'])
+              ) ||
+              // Action: Clock Out
+              (
+                (existing().status == 'active' || existing().status == 'on_break') &&
+                incoming().status == 'completed' &&
+                incoming().clockOutAt == request.time &&
+                incoming().breakStartedAt == null &&
+                incoming().diff(existing()).affectedKeys().hasOnly([
+                  'status', 'clockOutAt', 'clockOutLat', 'clockOutLng', 'clockOutDistanceMeters',
+                  'clockOutBiometricVerified', 'clockOutBiometricConfidence', 'breakStartedAt',
+                  'totalBreakSeconds', 'workedSeconds', 'regularMinutes', 'overtimeMinutes',
+                  'notes', 'updatedAt'
+                ])
+              )
+            )
+          )
+        );
+
+      allow delete: if isAdmin() && isValidId(shiftId);
+    }
+
+    // 5. Real-Time Admin Notifications
+    match /notifications/{notificationId} {
+      allow get: if isVerifiedUser() && isValidId(notificationId) && (isAdmin() || existing().employeeId == request.auth.uid);
+      allow list: if isVerifiedUser() && (isAdmin() || resource.data.employeeId == request.auth.uid);
+
+      allow create: if isVerifiedUser() &&
+        isValidId(notificationId) &&
+        isValidNotification(incoming()) &&
+        (
+          isAdmin() ||
+          (
+            incoming().createdAt == request.time &&
+            incoming().employeeId == request.auth.uid &&
+            incoming().read == false
+          )
+        );
+
+      allow update: if isAdmin() &&
+        isValidId(notificationId) &&
+        isValidNotification(incoming()) &&
+        incoming().employeeId == existing().employeeId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['read']);
+
+      allow delete: if isAdmin() && isValidId(notificationId);
+    }
+  }
+}
